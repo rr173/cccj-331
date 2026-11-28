@@ -190,6 +190,113 @@ def create_app(
     def get_execution(execution_id: str) -> dict[str, Any]:
         return svc.get_execution(execution_id)
 
+    # --------------------------------------------------------- scheduling
+    @app.post("/craftsmen", status_code=201)
+    def create_craftsman(body: models.CraftsmanIn) -> dict[str, Any]:
+        return svc.create_craftsman(body)
+
+    @app.get("/craftsmen")
+    def list_craftsmen() -> list[dict[str, Any]]:
+        return svc.list_craftsmen()
+
+    @app.get("/craftsmen/{craftsman_id}")
+    def get_craftsman(craftsman_id: str) -> dict[str, Any]:
+        return svc.get_craftsman(craftsman_id)
+
+    @app.put("/craftsmen/{craftsman_id}/skills")
+    def replace_craftsman_skills(
+        craftsman_id: str, body: models.SkillsIn
+    ) -> dict[str, Any]:
+        return svc.replace_craftsman_skills(craftsman_id, body)
+
+    @app.post("/craftsmen/{craftsman_id}/windows", status_code=201)
+    def add_craftsman_window(craftsman_id: str, body: models.WindowIn) -> dict[str, Any]:
+        return svc.add_craftsman_window(craftsman_id, body)
+
+    @app.delete("/craftsmen/{craftsman_id}/windows/{window_id}")
+    def delete_craftsman_window(craftsman_id: str, window_id: int) -> dict[str, Any]:
+        return svc.delete_craftsman_window(craftsman_id, window_id)
+
+    @app.post("/workstations", status_code=201)
+    def create_workstation(body: models.WorkstationIn) -> dict[str, Any]:
+        return svc.create_workstation(body)
+
+    @app.get("/workstations")
+    def list_workstations() -> list[dict[str, Any]]:
+        return svc.list_workstations()
+
+    @app.get("/workstations/{workstation_id}")
+    def get_workstation(workstation_id: str) -> dict[str, Any]:
+        return svc.get_workstation(workstation_id)
+
+    @app.put("/workstations/{workstation_id}/capabilities")
+    def replace_workstation_capabilities(
+        workstation_id: str, body: models.CapabilitiesIn
+    ) -> dict[str, Any]:
+        return svc.replace_workstation_capabilities(workstation_id, body)
+
+    @app.post("/workstations/{workstation_id}/downtimes", status_code=201)
+    def add_workstation_downtime(
+        workstation_id: str, body: models.DowntimeIn
+    ) -> dict[str, Any]:
+        return svc.add_workstation_downtime(workstation_id, body)
+
+    @app.delete("/workstations/{workstation_id}/downtimes/{downtime_id}")
+    def delete_workstation_downtime(
+        workstation_id: str, downtime_id: int
+    ) -> dict[str, Any]:
+        return svc.delete_workstation_downtime(workstation_id, downtime_id)
+
+    @app.post("/work-orders", status_code=201)
+    def create_work_order(body: models.WorkOrderIn) -> dict[str, Any]:
+        return svc.create_work_order(body)
+
+    @app.get("/work-orders")
+    def list_work_orders(instrument_id: str | None = None) -> list[dict[str, Any]]:
+        return svc.list_work_orders(instrument_id)
+
+    @app.get("/work-orders/{order_id}")
+    def get_work_order(order_id: str) -> dict[str, Any]:
+        return svc.get_work_order(order_id)
+
+    @app.post("/work-orders/{order_id}/cancel")
+    def cancel_work_order(order_id: str) -> dict[str, Any]:
+        return svc.cancel_work_order(order_id)
+
+    @app.post("/schedule/preview")
+    def schedule_preview(body: models.SchedulePreviewIn) -> dict[str, Any]:
+        return svc.schedule_preview(body)
+
+    @app.post("/schedule/confirm")
+    def schedule_confirm(body: models.ScheduleConfirmIn) -> dict[str, Any]:
+        return svc.schedule_confirm(body)
+
+    @app.get("/operations")
+    def list_operations(
+        status: str | None = None, instrument_id: str | None = None
+    ) -> list[dict[str, Any]]:
+        return svc.list_operations(status=status, instrument_id=instrument_id)
+
+    @app.get("/operations/{op_id}")
+    def get_operation(op_id: str) -> dict[str, Any]:
+        return svc.get_operation(op_id)
+
+    @app.post("/operations/{op_id}/start")
+    def start_operation(op_id: str) -> dict[str, Any]:
+        return svc.start_operation(op_id)
+
+    @app.post("/operations/{op_id}/finish")
+    def finish_operation(op_id: str) -> dict[str, Any]:
+        return svc.finish_operation(op_id)
+
+    @app.post("/operations/{op_id}/release")
+    def release_operation(op_id: str) -> dict[str, Any]:
+        return svc.release_operation(op_id)
+
+    @app.post("/operations/{op_id}/cancel")
+    def cancel_operation(op_id: str) -> dict[str, Any]:
+        return svc.cancel_operation(op_id)
+
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}

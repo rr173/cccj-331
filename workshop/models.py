@@ -165,3 +165,77 @@ class ExecuteIn(BaseModel):
         default=False,
         description="从实际状态重新规划并继续（用于中途停住后的续跑）。",
     )
+
+
+# ---------------------------------------------------------------------------
+# 排程与开工管理
+# ---------------------------------------------------------------------------
+
+
+class CraftsmanIn(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    label: str = Field(min_length=1, max_length=128)
+    skills: list[str] = Field(default_factory=list)
+
+
+class SkillsIn(BaseModel):
+    skills: list[str] = Field(default_factory=list)
+
+
+class WindowIn(BaseModel):
+    """一段可工作时段（半开区间，带时区、精确到分钟）。"""
+
+    start: str
+    end: str
+
+
+class WorkstationIn(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    label: str = Field(min_length=1, max_length=128)
+    capabilities: list[str] = Field(default_factory=list)
+
+
+class CapabilitiesIn(BaseModel):
+    capabilities: list[str] = Field(default_factory=list)
+
+
+class DowntimeIn(BaseModel):
+    """一段工位停用时段（半开区间，带时区、精确到分钟）。"""
+
+    start: str
+    end: str
+
+
+class OperationIn(BaseModel):
+    key: str = Field(min_length=1, max_length=64)
+    skill: str = Field(min_length=1, max_length=64)
+    capability: str = Field(min_length=1, max_length=64)
+    op_minutes: int = Field(ge=1, description="操作时长，正整数分钟")
+    rest_minutes: int = Field(ge=0, description="静置时长，非负整数分钟")
+    requires: list[str] = Field(
+        default_factory=list, description="同工单内前序工序的 key"
+    )
+
+
+class WorkOrderIn(BaseModel):
+    id: str | None = Field(default=None, max_length=64)
+    instrument_id: str
+    earliest_start: str = Field(description="最早开工，带时区精确到分钟")
+    due: str = Field(description="交付截止，带时区精确到分钟")
+    operations: list[OperationIn] = Field(min_length=1)
+
+
+class SchedulePreviewIn(BaseModel):
+    order_ids: list[str] = Field(min_length=1)
+
+
+class ReservationIn(BaseModel):
+    op_id: str
+    craftsman_id: str
+    workstation_id: str
+    start: str = Field(description="操作开始时间，带时区精确到分钟")
+
+
+class ScheduleConfirmIn(BaseModel):
+    order_ids: list[str] = Field(min_length=1)
+    reservations: list[ReservationIn] = Field(min_length=1)

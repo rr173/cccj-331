@@ -41,6 +41,7 @@ from .models import (
     StepIn,
 )
 from .registry import Placement, RegistryMixin
+from .schedule import SchedulingMixin
 
 MAX_UNITS_PER_REQUEST = 30
 
@@ -1363,6 +1364,7 @@ class WorkflowMixin(RegistryMixin):
         created_at = self.now()
 
         with self.db.tx():
+            self._assert_instruments_unlocked({instrument_id})
             self.db.ex(
                 "INSERT INTO executions (id, request_id, status, log_json, plan_hash, "
                 "created_at) VALUES (?, ?, 'stopped', '[]', ?, ?)",
@@ -1486,7 +1488,7 @@ class WorkflowMixin(RegistryMixin):
         ]
 
 
-class Workshop(WorkflowMixin):
+class Workshop(SchedulingMixin, WorkflowMixin):
     def __init__(self, db: Db, clock: Any):
         self.db = db
         self._clock = clock

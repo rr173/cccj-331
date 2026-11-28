@@ -211,6 +211,130 @@ CREATE TABLE IF NOT EXISTS position_counter (
     next INTEGER NOT NULL
 );
 INSERT OR IGNORE INTO position_counter (id, next) VALUES (1, 1);
+
+-- ---------------------------------------------------------------------
+-- Scheduling: craftsmen, workstations, work orders, reservations, runs.
+-- All business timestamps are timezone-aware absolute times stored as
+-- UTC ISO strings truncated to the minute; intervals are half-open.
+-- ---------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS craftsmen (
+    id          TEXT PRIMARY KEY,
+    label       TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS craftsman_skills (
+    craftsman_id TEXT NOT NULL REFERENCES craftsmen(id) ON DELETE CASCADE,
+    skill        TEXT NOT NULL,
+    PRIMARY KEY (craftsman_id, skill)
+);
+
+-- Working windows of a craftsman; an operation must fit inside ONE window.
+CREATE TABLE IF NOT EXISTS craftsman_windows (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    craftsman_id TEXT NOT NULL REFERENCES craftsmen(id) ON DELETE CASCADE,
+    start_ts     TEXT NOT NULL,
+    end_ts       TEXT NOT NULL,
+    CHECK (start_ts < end_ts)
+);
+CREATE INDEX IF NOT EXISTS ix_windows_craftsman ON craftsman_windows(craftsman_id);
+
+CREATE TABLE IF NOT EXISTS workstations (
+    id          TEXT PRIMARY KEY,
+    label       TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS workstation_capabilities (
+    workstation_id TEXT NOT NULL REFERENCES workstations(id) ON DELETE CASCADE,
+    capability     TEXT NOT NULL,
+    PRIMARY KEY (workstation_id, capability)
+);
+
+-- Downtime windows of a workstation; nothing may occupy the station then.
+CREATE TABLE IF NOT EXISTS workstation_downtimes (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    workstation_id TEXT NOT NULL REFERENCES workstations(id) ON DELETE CASCADE,
+    start_ts       TEXT NOT NULL,
+    end_ts         TEXT NOT NULL,
+    CHECK (start_ts < end_ts)
+);
+CREATE INDEX IF NOT EXISTS ix_downtimes_workstation ON workstation_downtimes(workstation_id);
+
+CREATE TABLE IF NOT EXISTS work_orders (
+    id             TEXT PRIMARY KEY,
+    instrument_id  TEXT NOT NULL REFERENCES instruments(id),
+    earliest_start TEXT NOT NULL,
+    due            TEXT NOT NULL,
+    status         TEXT NOT NULL DEFAULT 'open',
+    created_at     TEXT NOT NULL,
+    CHECK (status IN ('open', 'completed', 'cancelled')),
+    CHECK (earliest_start < due)
+);
+CREATE INDEX IF NOT EXISTS ix_work_orders_instrument ON work_orders(instrument_id);
+
+-- One operation of a work order.  ``cancelled`` is the only persisted
+-- lifecycle flag; every other state is derived from reservations/runs so
+-- a started operation can never be made to look unstarted.
+CREATE TABLE IF NOT EXISTS work_order_operations (
+    id           TEXT PRIMARY KEY,
+    order_id     TEXT NOT NULL REFERENCES work_orders(id) ON DELETE CASCADE,
+    seq          INTEGER NOT NULL,
+    op_key       TEXT NOT NULL,
+    skill        TEXT NOT NULL,
+    capability   TEXT NOT NULL,
+    op_minutes   INTEGER NOT NULL CHECK (op_minutes > 0),
+    rest_minutes INTEGER NOT NULL CHECK (rest_minutes >= 0),
+    cancelled    INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (order_id, op_key)
+);
+CREATE INDEX IF NOT EXISTS ix_operations_order ON work_order_operations(order_id);
+
+-- Dependencies stay inside one work order.
+CREATE TABLE IF NOT EXISTS operation_dependencies (
+    op_id            TEXT NOT NULL REFERENCES work_order_operations(id) ON DELETE CASCADE,
+    depends_on_op_id TEXT NOT NULL REFERENCES work_order_operations(id) ON DELETE CASCADE,
+    PRIMARY KEY (op_id, depends_on_op_id),
+    CHECK (op_id <> depends_on_op_id)
+);
+
+-- Confirmed reservations.  A group confirms a whole batch atomically; an
+-- operation keeps at most one ``active`` reservation at a time, replaced
+-- as a whole when its batch is rescheduled.  ``started`` reservations are
+-- frozen history backing the run record.
+CREATE TABLE IF NOT EXISTS operation_reservations (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id       TEXT NOT NULL,
+    op_id          TEXT NOT NULL REFERENCES work_order_operations(id) ON DELETE CASCADE,
+    craftsman_id   TEXT NOT NULL REFERENCES craftsmen(id),
+    workstation_id TEXT NOT NULL REFERENCES workstations(id),
+    op_start       TEXT NOT NULL,
+    op_end         TEXT NOT NULL,
+    rest_end       TEXT NOT NULL,
+    status         TEXT NOT NULL DEFAULT 'active',
+    created_at     TEXT NOT NULL,
+    CHECK (status IN ('active', 'replaced', 'cancelled', 'started')),
+    CHECK (op_start < op_end AND op_end <= rest_end)
+);
+CREATE INDEX IF NOT EXISTS ix_reservations_op ON operation_reservations(op_id, status);
+CREATE INDEX IF NOT EXISTS ix_reservations_craftsman ON operation_reservations(craftsman_id, status);
+CREATE INDEX IF NOT EXISTS ix_reservations_workstation ON operation_reservations(workstation_id, status);
+
+-- Actual execution.  One run per operation, ever: a started operation can
+-- never be treated as if it had not happened.  The instrument and the
+-- workstation stay seized until ``released_at`` is set.
+CREATE TABLE IF NOT EXISTS operation_runs (
+    op_id            TEXT PRIMARY KEY REFERENCES work_order_operations(id) ON DELETE CASCADE,
+    reservation_id   INTEGER NOT NULL REFERENCES operation_reservations(id),
+    craftsman_id     TEXT NOT NULL REFERENCES craftsmen(id),
+    workstation_id   TEXT NOT NULL REFERENCES workstations(id),
+    actual_op_start  TEXT NOT NULL,
+    actual_op_end    TEXT,
+    rest_end         TEXT,
+    released_at      TEXT,
+    created_at       TEXT NOT NULL
+);
 """
 
 

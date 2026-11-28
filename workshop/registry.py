@@ -54,6 +54,22 @@ class RegistryMixin:
     def now(self) -> str:  # pragma: no cover - supplied by Workshop
         raise NotImplementedError
 
+    def _locked_instrument_ids(self) -> set[str]:
+        """Instruments seized by a started-but-unreleased repair operation.
+
+        The scheduling mixin overrides this with a real query; a bare
+        registry has no scheduling tables and therefore no locks.
+        """
+        return set()
+
+    def _assert_instruments_unlocked(self, instrument_ids: set[str]) -> None:
+        seized = sorted(set(instrument_ids) & self._locked_instrument_ids())
+        if seized:
+            raise Conflict(
+                f"琴 {', '.join(seized)} 有已开工未放行的工序，"
+                "琴上组成被锁定，不能通过实物写入口改变"
+            )
+
     def _require(self, sql: str, params: tuple, message: str) -> Any:
         row = self.db.q1(sql, params)
         if row is None:
@@ -491,6 +507,19 @@ class RegistryMixin:
                 raise Conflict(f"子件 {component_id} 已有父件 {component.parent_id}")
             if part_id in self._subtree(component_id):
                 raise Conflict("父子所有关系成环")
+            involved = (
+                {part_id, component_id}
+                | set(self._subtree(part_id))
+                | set(self._subtree(component_id))
+            )
+            self._assert_instruments_unlocked(
+                {
+                    placement["instrument_id"]
+                    for member in involved
+                    if (placement := self._placement(member)) is not None
+                    and placement["instrument_id"] is not None
+                }
+            )
             self.db.ex(
                 "INSERT INTO part_components (part_id, component_id) VALUES (?, ?)",
                 (part_id, component_id),
@@ -523,6 +552,14 @@ class RegistryMixin:
             if unit.status == status:
                 return self.get_part(part_id)
             members = [part_id] + self._subtree(part_id)
+            self._assert_instruments_unlocked(
+                {
+                    placement["instrument_id"]
+                    for member in members
+                    if (placement := self._placement(member)) is not None
+                    and placement["instrument_id"] is not None
+                }
+            )
             for member in members:
                 self.db.ex("DELETE FROM placements WHERE part_id = ?", (member,))
                 self.db.ex("UPDATE parts SET status = ? WHERE id = ?", (status, member))
@@ -613,6 +650,19 @@ class RegistryMixin:
 
     def _commit_placements(self, changes: Mapping[str, Placement]) -> None:
         layout = self.all_placements()
+        # A started operation seals its instrument: no placement write may
+        # change that instrument's mounted composition until release.
+        self._assert_instruments_unlocked(
+            {
+                instrument_id
+                for part_id, placement in changes.items()
+                for instrument_id in (
+                    (layout.get(part_id) or {}).get("instrument_id"),
+                    placement["instrument_id"],
+                )
+                if instrument_id is not None
+            }
+        )
         for part_id, placement in changes.items():
             layout[part_id] = dict(placement)
         self._validate_layout(layout)
