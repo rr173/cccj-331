@@ -453,6 +453,89 @@ CREATE TABLE IF NOT EXISTS voucher_payment_uses (
     PRIMARY KEY (voucher_id, payment_ref)
 );
 CREATE INDEX IF NOT EXISTS ix_payment_uses_ref ON voucher_payment_uses(payment_ref);
+
+-- ---------------------------------------------------------------------
+-- Quality control: mandatory inspection items per work order, individual
+-- checks, gauge malfunction reports and delivery certificates.
+--
+-- A check is only *applicable* to a delivery when nothing that invalidates
+-- it has happened since the check was recorded.  Invalidation is tracked by
+-- per-instrument monotonic epochs: every genuine change of the mounted
+-- composition (part/slot/assembly writes, successful restore steps) and every
+-- actual start of work bumps the epoch.  A check stores the epoch in force
+-- when it was taken; it stays applicable while that epoch is still current.
+-- Box-only storage, planning, reservations and rejected writes never bump.
+-- ---------------------------------------------------------------------
+
+-- One mandatory inspection item of a work order, with integer inclusive
+-- limits.  Registered once per order; an identical replay is idempotent.
+CREATE TABLE IF NOT EXISTS inspection_items (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id   TEXT NOT NULL REFERENCES work_orders(id) ON DELETE CASCADE,
+    item_code  TEXT NOT NULL,
+    lower_limit INTEGER NOT NULL,
+    upper_limit INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (order_id, item_code),
+    CHECK (lower_limit <= upper_limit)
+);
+CREATE INDEX IF NOT EXISTS ix_inspection_items_order ON inspection_items(order_id);
+
+-- A single measurement.  ``seq`` fixes the recording order and
+-- ``measured_at`` the measurement moment; ``epoch`` is the instrument's
+-- composition/work epoch in force at recording time.
+CREATE TABLE IF NOT EXISTS inspection_checks (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id    TEXT NOT NULL REFERENCES work_orders(id) ON DELETE CASCADE,
+    item_id     INTEGER NOT NULL REFERENCES inspection_items(id) ON DELETE CASCADE,
+    gauge_id    TEXT NOT NULL,
+    measured_value INTEGER NOT NULL,
+    measured_at TEXT NOT NULL,
+    epoch       INTEGER NOT NULL,
+    created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_checks_order_item
+    ON inspection_checks(order_id, item_id, id);
+
+-- Per-instrument monotonic epoch.  A row is created lazily and only ever
+-- incremented, so an epoch number can never go backwards or be reused.
+CREATE TABLE IF NOT EXISTS quality_epochs (
+    instrument_id TEXT PRIMARY KEY REFERENCES instruments(id) ON DELETE CASCADE,
+    epoch         INTEGER NOT NULL DEFAULT 1
+);
+
+-- A gauge malfunction report with a unique report number.  The affected
+-- window is half-open [valid_from, valid_to) in absolute timezone-aware
+-- time; valid_to must not be later than the registration moment.  Multiple
+-- overlapping reports per gauge are allowed.
+CREATE TABLE IF NOT EXISTS gauge_reports (
+    id         TEXT PRIMARY KEY,
+    gauge_id   TEXT NOT NULL,
+    valid_from TEXT NOT NULL,
+    valid_to   TEXT NOT NULL,
+    note       TEXT,
+    created_at TEXT NOT NULL,
+    CHECK (valid_from < valid_to)
+);
+CREATE INDEX IF NOT EXISTS ix_gauge_reports_gauge ON gauge_reports(gauge_id);
+
+-- One delivery certificate per work order, ever.  It fixes the concrete
+-- measurement adopted for every inspection item at delivery time; later
+-- re-checks never rewrite it.
+CREATE TABLE IF NOT EXISTS delivery_certificates (
+    id            TEXT PRIMARY KEY,
+    order_id      TEXT NOT NULL UNIQUE REFERENCES work_orders(id),
+    instrument_id TEXT NOT NULL REFERENCES instruments(id),
+    created_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS delivery_certificate_checks (
+    certificate_id TEXT NOT NULL REFERENCES delivery_certificates(id) ON DELETE CASCADE,
+    check_id       INTEGER NOT NULL UNIQUE REFERENCES inspection_checks(id),
+    item_id        INTEGER NOT NULL REFERENCES inspection_items(id),
+    PRIMARY KEY (certificate_id, item_id)
+);
+CREATE INDEX IF NOT EXISTS ix_cert_checks_check ON delivery_certificate_checks(check_id);
 """
 
 

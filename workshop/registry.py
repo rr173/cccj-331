@@ -62,6 +62,13 @@ class RegistryMixin:
         """
         return set()
 
+    def _bump_epoch(self, instrument_id: str) -> None:
+        """Advance the quality epoch of an instrument after a genuine
+        composition/work change.  Overridden by the quality mixin; a bare
+        registry has no quality tables.
+        """
+        return None
+
     def _assert_instruments_unlocked(self, instrument_ids: set[str]) -> None:
         seized = sorted(set(instrument_ids) & self._locked_instrument_ids())
         if seized:
@@ -520,6 +527,12 @@ class RegistryMixin:
                     and placement["instrument_id"] is not None
                 }
             )
+            # An assembly relation between mounted units is a genuine change
+            # of the instrument's composition, even without a slot move.
+            for member in (part_id, component_id):
+                placement = self._placement(member)
+                if placement is not None and placement["instrument_id"] is not None:
+                    self._bump_epoch(placement["instrument_id"])
             self.db.ex(
                 "INSERT INTO part_components (part_id, component_id) VALUES (?, ?)",
                 (part_id, component_id),
@@ -560,6 +573,10 @@ class RegistryMixin:
                     and placement["instrument_id"] is not None
                 }
             )
+            for member in members:
+                placement = self._placement(member)
+                if placement is not None and placement["instrument_id"] is not None:
+                    self._bump_epoch(placement["instrument_id"])
             for member in members:
                 self.db.ex("DELETE FROM placements WHERE part_id = ?", (member,))
                 self.db.ex("UPDATE parts SET status = ? WHERE id = ?", (status, member))
@@ -649,6 +666,7 @@ class RegistryMixin:
         }
 
     def _commit_placements(self, changes: Mapping[str, Placement]) -> None:
+        before = self.all_placements()
         layout = self.all_placements()
         # A started operation seals its instrument: no placement write may
         # change that instrument's mounted composition until release.
@@ -666,6 +684,20 @@ class RegistryMixin:
         for part_id, placement in changes.items():
             layout[part_id] = dict(placement)
         self._validate_layout(layout)
+        # Genuine on-instrument changes invalidate prior QC checks.  A move
+        # that never touches an instrument (box-to-box storage) does not.
+        affected_instruments: set[str] = set()
+        for part_id, placement in changes.items():
+            old = before.get(part_id)
+            old_inst = old["instrument_id"] if old else None
+            old_slot = old["slot_id"] if old else None
+            if (old_inst, old_slot) != (placement["instrument_id"], placement["slot_id"]):
+                if old_inst is not None:
+                    affected_instruments.add(old_inst)
+                if placement["instrument_id"] is not None:
+                    affected_instruments.add(placement["instrument_id"])
+        for instrument_id in sorted(affected_instruments):
+            self._bump_epoch(instrument_id)
         for part_id, placement in changes.items():
             self.db.ex("DELETE FROM placements WHERE part_id = ?", (part_id,))
             self.db.ex(

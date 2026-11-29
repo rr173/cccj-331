@@ -297,3 +297,45 @@ class ConfirmGroupIn(BaseModel):
     """确认结算组；可选指定各笔流水的使用金额（仍须保证其他备足组全额兑现）。"""
 
     allocations: list[AllocationIn] | None = None
+
+
+# ---------------------------------------------------------------------------
+# 质检与交付：必检项目、检查、量具失准报告、交付凭据
+# ---------------------------------------------------------------------------
+
+
+class InspectionItemIn(BaseModel):
+    """一个必检项目及整数合格上下限；边界值算合格。"""
+
+    item_code: str = Field(min_length=1, max_length=64)
+    lower_limit: int
+    upper_limit: int
+
+    @model_validator(mode="after")
+    def _ordered_limits(self) -> "InspectionItemIn":
+        if self.lower_limit > self.upper_limit:
+            raise ValueError("合格下限不得大于上限")
+        return self
+
+
+class InspectionItemsIn(BaseModel):
+    """为已有工单一次登记一个或多个必检项目。"""
+
+    items: list[InspectionItemIn] = Field(min_length=1)
+
+
+class InspectionCheckIn(BaseModel):
+    """一次检查：工单由路径给出，提交项目、量具编号和整数实测值。"""
+
+    item_code: str = Field(min_length=1, max_length=64)
+    gauge_id: str = Field(min_length=1, max_length=64)
+    measured_value: int
+
+
+class GaugeReportIn(BaseModel):
+    """量具失准报告；时间段为半开 [valid_from, valid_to)，带时区。"""
+
+    gauge_id: str = Field(min_length=1, max_length=64)
+    valid_from: str
+    valid_to: str
+    note: str | None = Field(default=None, max_length=256)

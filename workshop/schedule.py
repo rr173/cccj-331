@@ -135,6 +135,11 @@ class SchedulingMixin:
     def _now_min(self) -> datetime:
         return parse_ts(self.now(), "当前时间")
 
+    def _bump_epoch(self, instrument_id: str) -> None:
+        """Advance the quality epoch when work actually starts.  Overridden by
+        the quality mixin; a scheduling-only service has no quality tables."""
+        return None
+
     # ------------------------------------------------------- row lookups
     def _order_row(self, order_id: str) -> Any:
         return self._require(
@@ -1256,6 +1261,10 @@ class SchedulingMixin:
                     self.now(),
                 ),
             )
+            # Actually starting work invalidates prior QC checks even when the
+            # mounted composition itself is not touched.
+            order = self._order_row(op["order_id"])
+            self._bump_epoch(order["instrument_id"])
             self.db.ex(
                 "UPDATE operation_reservations SET status = 'started' WHERE id = ?",
                 (reservation["id"],),

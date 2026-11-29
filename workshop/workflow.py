@@ -41,6 +41,7 @@ from .models import (
     StepIn,
 )
 from .registry import Placement, RegistryMixin
+from .quality import QualityMixin
 from .schedule import SchedulingMixin
 from .settlement import SettlementMixin
 
@@ -1072,6 +1073,9 @@ class WorkflowMixin(RegistryMixin):
                 self._event(
                     part_id, "placed", {"slot_id": None, "box_id": box_id, "step": step["id"]}
                 )
+            # A committed teardown changes the mounted composition even when a
+            # later step (or the whole request) stops: it must invalidate QC.
+            self._bump_epoch(instrument_id)
             return "applied"
 
         if kind in ("install", "replace_assembly"):
@@ -1101,6 +1105,7 @@ class WorkflowMixin(RegistryMixin):
             self._event(
                 part_id, "placed", {"slot_id": to_slot, "box_id": None, "step": step["id"]}
             )
+            self._bump_epoch(instrument_id)
             return "applied"
 
         if kind == "transfer":
@@ -1124,6 +1129,7 @@ class WorkflowMixin(RegistryMixin):
             self._event(
                 part_id, "placed", {"slot_id": None, "box_id": box_id, "step": step["id"]}
             )
+            self._bump_epoch(instrument_id)
             return "applied"
 
         raise Conflict(f"未知步骤类型: {kind}")
@@ -1489,7 +1495,7 @@ class WorkflowMixin(RegistryMixin):
         ]
 
 
-class Workshop(SettlementMixin, SchedulingMixin, WorkflowMixin):
+class Workshop(QualityMixin, SettlementMixin, SchedulingMixin, WorkflowMixin):
     def __init__(self, db: Db, clock: Any):
         self.db = db
         self._clock = clock

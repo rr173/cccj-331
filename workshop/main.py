@@ -368,6 +368,51 @@ def create_app(
     def get_voucher(voucher_id: str) -> dict[str, Any]:
         return svc.get_voucher(voucher_id)
 
+    # ------------------------------------------------------------- quality
+    @app.post("/work-orders/{order_id}/inspection-items", status_code=201)
+    def register_inspection_items(
+        order_id: str, body: models.InspectionItemsIn, response: Response
+    ) -> dict[str, Any]:
+        view, created = svc.register_inspection_items(order_id, body)
+        response.status_code = 201 if created else 200
+        return view
+
+    @app.get("/work-orders/{order_id}/quality")
+    def get_quality_status(order_id: str) -> dict[str, Any]:
+        return svc.get_quality_status(order_id)
+
+    @app.post("/work-orders/{order_id}/inspection-checks", status_code=201)
+    def record_inspection_check(
+        order_id: str, body: models.InspectionCheckIn
+    ) -> dict[str, Any]:
+        return svc.record_inspection_check(order_id, body)
+
+    @app.post("/work-orders/{order_id}/delivery")
+    def register_delivery(order_id: str, response: Response) -> dict[str, Any]:
+        view, created = svc.register_delivery(order_id)
+        response.status_code = 201 if created else 200
+        return view
+
+    @app.get("/work-orders/{order_id}/delivery")
+    def get_delivery_certificate(order_id: str) -> dict[str, Any]:
+        return svc.get_delivery_certificate(order_id)
+
+    @app.post("/gauge-reports", status_code=201)
+    def register_gauge_report(body: models.GaugeReportIn) -> dict[str, Any]:
+        return svc.register_gauge_report(body)
+
+    @app.get("/gauge-reports")
+    def list_gauge_reports(gauge_id: str | None = None) -> list[dict[str, Any]]:
+        return svc.list_gauge_reports(gauge_id)
+
+    @app.get("/gauge-reports/{report_id}")
+    def get_gauge_report(report_id: str) -> dict[str, Any]:
+        return svc.get_gauge_report(report_id)
+
+    @app.get("/gauge-reports/{report_id}/impact")
+    def gauge_report_impact(report_id: str) -> dict[str, Any]:
+        return svc.gauge_report_impact(report_id)
+
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}

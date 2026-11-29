@@ -699,10 +699,13 @@ def test_confirmed_authorization_is_frozen(client):
 
 
 def test_no_transport_endpoints(client):
-    # 运输与税务发票仍不在服务范围；结账（billing/凭证）是正式加入的本地能力
+    # 运输与税务发票仍不在服务范围；结账（billing/凭证）与质检交付
+    # （work-order 下的 /delivery 凭据）是正式加入的本地能力
     paths = {route.path for route in client.app.routes}
-    forbidden = ("ship", "transport", "deliver", "invoice")
+    forbidden = ("ship", "transport", "invoice")
     assert not any(any(word in path for word in forbidden) for path in paths)
+    # 质检交付凭据只挂在工单之下，不存在任何独立的运输/发货入口
+    assert all("/work-orders/" in path for path in paths if "delivery" in path)
 
 
 def test_slots_can_be_registered_by_number_and_nest(client):
