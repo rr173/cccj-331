@@ -42,6 +42,7 @@ from .models import (
 )
 from .registry import Placement, RegistryMixin
 from .schedule import SchedulingMixin
+from .settlement import SettlementMixin
 
 MAX_UNITS_PER_REQUEST = 30
 
@@ -1488,7 +1489,7 @@ class WorkflowMixin(RegistryMixin):
         ]
 
 
-class Workshop(SchedulingMixin, WorkflowMixin):
+class Workshop(SettlementMixin, SchedulingMixin, WorkflowMixin):
     def __init__(self, db: Db, clock: Any):
         self.db = db
         self._clock = clock

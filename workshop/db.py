@@ -335,6 +335,124 @@ CREATE TABLE IF NOT EXISTS operation_runs (
     released_at      TEXT,
     created_at       TEXT NOT NULL
 );
+
+-- ---------------------------------------------------------------------
+-- Settlement: client accounts, approved charges, prepayments, reversals,
+-- settlement groups and vouchers.  Local settlement facts only: no
+-- payment-channel integration, no tax, no debt collection.  All amounts
+-- are integer cents; deposits, reversals and charges are always positive.
+-- ---------------------------------------------------------------------
+
+-- A client account groups the work orders one client pays for.
+CREATE TABLE IF NOT EXISTS client_accounts (
+    id          TEXT PRIMARY KEY,
+    label       TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
+
+-- One-time registration: which account pays for a work order.
+CREATE TABLE IF NOT EXISTS work_order_billing (
+    order_id    TEXT PRIMARY KEY REFERENCES work_orders(id),
+    account_id  TEXT NOT NULL REFERENCES client_accounts(id),
+    created_at  TEXT NOT NULL
+);
+
+-- Approved fixed charge per operation; registered once, never rewritten.
+CREATE TABLE IF NOT EXISTS approved_charges (
+    op_id        TEXT PRIMARY KEY REFERENCES work_order_operations(id),
+    order_id     TEXT NOT NULL REFERENCES work_orders(id),
+    account_id   TEXT NOT NULL REFERENCES client_accounts(id),
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    created_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_charges_account ON approved_charges(account_id);
+
+-- A prepayment booked by bank reference.  ``account`` scope covers every
+-- work order of the account; ``orders`` scope covers only the orders
+-- listed in prepayment_orders at registration time.  ``reversed_cents``
+-- accumulates bank reversals and may never exceed the original amount.
+CREATE TABLE IF NOT EXISTS prepayments (
+    ref            TEXT PRIMARY KEY,
+    account_id     TEXT NOT NULL REFERENCES client_accounts(id),
+    amount_cents   INTEGER NOT NULL CHECK (amount_cents > 0),
+    scope          TEXT NOT NULL CHECK (scope IN ('account', 'orders')),
+    reversed_cents INTEGER NOT NULL DEFAULT 0,
+    created_at     TEXT NOT NULL,
+    CHECK (reversed_cents >= 0 AND reversed_cents <= amount_cents)
+);
+CREATE INDEX IF NOT EXISTS ix_prepayments_account ON prepayments(account_id);
+
+CREATE TABLE IF NOT EXISTS prepayment_orders (
+    ref      TEXT NOT NULL REFERENCES prepayments(ref) ON DELETE CASCADE,
+    order_id TEXT NOT NULL REFERENCES work_orders(id),
+    PRIMARY KEY (ref, order_id)
+);
+
+-- A bank reversal with its own independent reference, pointing at the
+-- original deposit.  Booked even when it breaks earlier promises.
+CREATE TABLE IF NOT EXISTS reversals (
+    ref          TEXT PRIMARY KEY,
+    payment_ref  TEXT NOT NULL REFERENCES prepayments(ref),
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    created_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_reversals_payment ON reversals(payment_ref);
+
+-- A settlement group: operations of one account submitted together for
+-- settlement.  ``seq`` fixes the submission order inside the account,
+-- which the funding rule respects (older groups first).  An operation's
+-- approved charge may belong to at most one non-withdrawn group; that
+-- invariant is enforced inside transactions.
+CREATE TABLE IF NOT EXISTS settlement_groups (
+    id           TEXT PRIMARY KEY,
+    account_id   TEXT NOT NULL REFERENCES client_accounts(id),
+    seq          INTEGER NOT NULL,
+    status       TEXT NOT NULL DEFAULT 'pending',
+    created_at   TEXT NOT NULL,
+    confirmed_at TEXT,
+    withdrawn_at TEXT,
+    CHECK (status IN ('pending', 'confirmed', 'withdrawn'))
+);
+CREATE INDEX IF NOT EXISTS ix_settlement_groups_account
+    ON settlement_groups(account_id, seq);
+
+CREATE TABLE IF NOT EXISTS settlement_group_items (
+    group_id     TEXT NOT NULL REFERENCES settlement_groups(id) ON DELETE CASCADE,
+    op_id        TEXT NOT NULL REFERENCES approved_charges(op_id),
+    order_id     TEXT NOT NULL REFERENCES work_orders(id),
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    PRIMARY KEY (group_id, op_id)
+);
+CREATE INDEX IF NOT EXISTS ix_group_items_op ON settlement_group_items(op_id);
+
+-- A voucher is the immutable result of confirming a funded group.  The
+-- amounts it consumed can never be allocated again, and a later reversal
+-- that pulls the rug under a consumed payment leaves a gap on that
+-- payment instead of rewriting the voucher.
+CREATE TABLE IF NOT EXISTS vouchers (
+    id          TEXT PRIMARY KEY,
+    group_id    TEXT NOT NULL UNIQUE REFERENCES settlement_groups(id),
+    account_id  TEXT NOT NULL REFERENCES client_accounts(id),
+    total_cents INTEGER NOT NULL CHECK (total_cents > 0),
+    created_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS voucher_items (
+    voucher_id   TEXT NOT NULL REFERENCES vouchers(id) ON DELETE CASCADE,
+    op_id        TEXT NOT NULL REFERENCES work_order_operations(id),
+    order_id     TEXT NOT NULL REFERENCES work_orders(id),
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    released_at  TEXT NOT NULL,
+    PRIMARY KEY (voucher_id, op_id)
+);
+
+CREATE TABLE IF NOT EXISTS voucher_payment_uses (
+    voucher_id   TEXT NOT NULL REFERENCES vouchers(id) ON DELETE CASCADE,
+    payment_ref  TEXT NOT NULL REFERENCES prepayments(ref),
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    PRIMARY KEY (voucher_id, payment_ref)
+);
+CREATE INDEX IF NOT EXISTS ix_payment_uses_ref ON voucher_payment_uses(payment_ref);
 """
 
 
@@ -367,6 +485,12 @@ class Db:
                 raise
             else:
                 self._conn.execute("COMMIT")
+
+    @contextmanager
+    def read(self):
+        """Consistent multi-statement read: no writer can interleave."""
+        with self._lock:
+            yield self._conn
 
     def q(self, sql: str, params: tuple = ()) -> list[sqlite3.Row]:
         with self._lock:

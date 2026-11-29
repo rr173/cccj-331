@@ -698,9 +698,10 @@ def test_confirmed_authorization_is_frozen(client):
     assert response.status_code == 409
 
 
-def test_no_transport_or_billing_endpoints(client):
+def test_no_transport_endpoints(client):
+    # 运输与税务发票仍不在服务范围；结账（billing/凭证）是正式加入的本地能力
     paths = {route.path for route in client.app.routes}
-    forbidden = ("ship", "transport", "deliver", "invoice", "billing", "charge")
+    forbidden = ("ship", "transport", "deliver", "invoice")
     assert not any(any(word in path for word in forbidden) for path in paths)
 
 

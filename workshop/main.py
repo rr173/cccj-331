@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
 from . import models
@@ -296,6 +296,77 @@ def create_app(
     @app.post("/operations/{op_id}/cancel")
     def cancel_operation(op_id: str) -> dict[str, Any]:
         return svc.cancel_operation(op_id)
+
+    # --------------------------------------------------------- settlement
+    @app.post("/client-accounts", status_code=201)
+    def create_client_account(body: models.ClientAccountIn) -> dict[str, Any]:
+        return svc.create_client_account(body)
+
+    @app.get("/client-accounts")
+    def list_client_accounts() -> list[dict[str, Any]]:
+        return svc.list_client_accounts()
+
+    @app.get("/client-accounts/{account_id}")
+    def get_client_account(account_id: str) -> dict[str, Any]:
+        return svc.get_client_account(account_id)
+
+    @app.post("/work-orders/{order_id}/billing")
+    def register_billing(
+        order_id: str, body: models.BillingIn, response: Response
+    ) -> dict[str, Any]:
+        view, created = svc.register_billing(order_id, body)
+        response.status_code = 201 if created else 200
+        return view
+
+    @app.get("/work-orders/{order_id}/billing")
+    def get_billing(order_id: str) -> dict[str, Any]:
+        return svc.get_billing(order_id)
+
+    @app.post("/payments")
+    def register_payment(
+        body: models.PaymentIn, response: Response
+    ) -> dict[str, Any]:
+        view, created = svc.register_payment(body)
+        response.status_code = 201 if created else 200
+        return view
+
+    @app.get("/payments/{ref}")
+    def get_payment(ref: str) -> dict[str, Any]:
+        return svc.get_payment(ref)
+
+    @app.post("/payments/{ref}/reversals")
+    def register_reversal(
+        ref: str, body: models.ReversalIn, response: Response
+    ) -> dict[str, Any]:
+        view, created = svc.register_reversal(ref, body)
+        response.status_code = 201 if created else 200
+        return view
+
+    @app.post("/settlement-groups")
+    def submit_settlement_group(
+        body: models.SettlementGroupIn, response: Response
+    ) -> dict[str, Any]:
+        view, created = svc.submit_settlement_group(body)
+        response.status_code = 201 if created else 200
+        return view
+
+    @app.get("/settlement-groups/{group_id}")
+    def get_settlement_group(group_id: str) -> dict[str, Any]:
+        return svc.get_settlement_group(group_id)
+
+    @app.post("/settlement-groups/{group_id}/withdraw")
+    def withdraw_settlement_group(group_id: str) -> dict[str, Any]:
+        return svc.withdraw_settlement_group(group_id)
+
+    @app.post("/settlement-groups/{group_id}/confirm")
+    def confirm_settlement_group(
+        group_id: str, body: models.ConfirmGroupIn | None = None
+    ) -> dict[str, Any]:
+        return svc.confirm_settlement_group(group_id, body or models.ConfirmGroupIn())
+
+    @app.get("/vouchers/{voucher_id}")
+    def get_voucher(voucher_id: str) -> dict[str, Any]:
+        return svc.get_voucher(voucher_id)
 
     @app.get("/health")
     def health() -> dict[str, str]:

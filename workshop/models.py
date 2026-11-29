@@ -239,3 +239,61 @@ class ReservationIn(BaseModel):
 class ScheduleConfirmIn(BaseModel):
     order_ids: list[str] = Field(min_length=1)
     reservations: list[ReservationIn] = Field(min_length=1)
+
+
+# ---------------------------------------------------------------------------
+# 结算：委托账户、批准费用、预付款、冲正、结算组与凭证
+# ---------------------------------------------------------------------------
+
+
+class ClientAccountIn(BaseModel):
+    id: str | None = Field(default=None, max_length=64)
+    label: str = Field(min_length=1, max_length=128)
+
+
+class ChargeIn(BaseModel):
+    op_key: str = Field(min_length=1, max_length=64)
+    amount_cents: int = Field(gt=0, description="批准收费金额，正整数分")
+
+
+class BillingIn(BaseModel):
+    """为一张工单一次登记委托账户与获准收费的工序及固定金额。"""
+
+    account_id: str
+    charges: list[ChargeIn] = Field(min_length=1)
+
+
+class PaymentIn(BaseModel):
+    """按银行流水号登记预付款。order_ids 省略/null 表示覆盖该账户全部工单，
+    给出列表则仅覆盖列出的该账户工单。"""
+
+    ref: str = Field(min_length=1, max_length=128)
+    account_id: str
+    amount_cents: int = Field(gt=0, description="实际入账金额，正整数分")
+    order_ids: list[str] | None = None
+
+
+class ReversalIn(BaseModel):
+    """银行冲正：独立流水号，引用原入账，正整数分。"""
+
+    ref: str = Field(min_length=1, max_length=128)
+    amount_cents: int = Field(gt=0)
+
+
+class SettlementGroupIn(BaseModel):
+    """提交一组工序待结算；可给出 id 以便安全重试。"""
+
+    id: str | None = Field(default=None, max_length=64)
+    account_id: str
+    op_ids: list[str] = Field(min_length=1)
+
+
+class AllocationIn(BaseModel):
+    payment_ref: str
+    amount_cents: int = Field(gt=0)
+
+
+class ConfirmGroupIn(BaseModel):
+    """确认结算组；可选指定各笔流水的使用金额（仍须保证其他备足组全额兑现）。"""
+
+    allocations: list[AllocationIn] | None = None
